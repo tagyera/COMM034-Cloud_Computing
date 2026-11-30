@@ -45,8 +45,33 @@ def is_stop_word(word):
     return word.split("'")[0] in stop_words
 
 
-# Word frequency analysis — Determine the 50 most frequently used words in the text file, excluding common stop words
+def get_sentences(text):
 
+    text = " ".join(text.split())                 # newlines -> single spaces
+    pieces = re.split(r"(?<=[.!?])\s+|(?<=[.!?][\"'])\s+", text)
+
+    sentences = []
+    current = ""
+    for i, piece in enumerate(pieces):
+        current = (current + " " + piece).strip()
+        if not current:
+            continue
+        last_word = current.split()[-1].lower()
+        next_piece = pieces[i + 1] if i + 1 < len(pieces) else ""
+        if last_word in abbreviations:
+            continue            # "Mr." -> not the end of a sentence
+        if next_piece[:1].islower():
+            continue            # '"Wait!" she cried.' -> one sentence
+        sentences.append(current)
+        current = ""
+    if current:
+        sentences.append(current)
+
+    # Keep only sentences that contain at least one word.
+    return [s for s in sentences if get_words(s)]
+
+
+# Word frequency analysis — Determine the 50 most frequently used words in the text file, excluding common stop words
 
 def top_words(filename, n=50):
     words = get_words(read_file(filename))
@@ -54,4 +79,12 @@ def top_words(filename, n=50):
     return counts.most_common(n)
 
 
+# Sentence start words — Determine the 30 most frequently used words to start a sentence
+
+def top_sentence_starts(filename, n=30):
+    sentences = get_sentences(read_file(filename))
+    first_words = [get_words(s)[0] for s in sentences]
+    return Counter(first_words).most_common(n)
+
 print("Top 50 words:", top_words("AStudyInScarlet.txt"))
+print("\nTop 30 sentence starts:", top_sentence_starts("AStudyInScarlet.txt"))
