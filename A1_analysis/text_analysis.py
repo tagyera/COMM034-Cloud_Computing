@@ -1,6 +1,7 @@
 import re
 from collections import Counter
 import sys
+import statistics
 
 # Stop words from the Coursework file.
 stop_words = {
@@ -86,5 +87,22 @@ def top_sentence_starts(filename, n=30):
     first_words = [get_words(s)[0] for s in sentences]
     return Counter(first_words).most_common(n)
 
+
+# Determine the mean, median and standard deviation of the lengths of the sentences
+def sentence_length_stats(filename):
+    """Mean, median and standard deviation of sentence length (in words)."""
+    sentences = get_sentences(read_file(filename))
+    lengths = [len(get_words(s)) for s in sentences]
+    if not lengths:
+        return {"sentences": 0, "mean": 0, "median": 0, "std_dev": 0}
+    return {
+        "sentences": len(lengths),
+        "mean": round(statistics.mean(lengths), 2),
+        "median": statistics.median(lengths),
+        # pstdev = population std dev, because we use every sentence in the file
+        "std_dev": round(statistics.pstdev(lengths), 2),
+    }
+
 print("Top 50 words:", top_words("AStudyInScarlet.txt"))
 print("\nTop 30 sentence starts:", top_sentence_starts("AStudyInScarlet.txt"))
+print("\nSentence length stats:", sentence_length_stats("AStudyInScarlet.txt"))
