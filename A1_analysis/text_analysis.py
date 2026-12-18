@@ -24,25 +24,34 @@ stop_words = {
 # Common titles whose full stop does not end a sentence ("Mr. Darcy").
 abbreviations = {"mr.", "mrs.", "ms.", "dr.", "st."}
 
+# Typographic characters changed to plain ASCII before analysis.
+_TRANSLATE = str.maketrans({
+    "\u2018": "'", "\u2019": "'", "\u02bc": "'",   # curly / modifier apostrophes
+    "\u201c": '"', "\u201d": '"',                  # curly double quotes
+    "\u2010": "-", "\u2011": "-",                  # unicode hyphens
+})
+
 
 # Helping functions
 
 
 # Reads the file as text
-def read_file(filename):
+def read_text_file(filename):
     with open(filename, encoding="utf-8", errors="ignore") as f:
-        return f.read()
+        return normalise(f.read())
 
+# Unify line endings and typographic quotes/hyphens
+def normalise(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n").translate(_TRANSLATE)
 
 # This function lower-case the text and return a list of words by dropping punctuation, digits and whitespace
-def get_words(text):
-
+def extract_words(text):
     text = text.lower()
     return re.findall(r"[a-z]+(?:'[a-z]+)*", text)
 
 
 # Checks whether the word or the part before its apostrophe is a stop word or not
-def is_stop_word(word):
+def check_stop_word(word):
     return word.split("'")[0] in stop_words
 
 
@@ -69,30 +78,35 @@ def get_sentences(text):
         sentences.append(current)
 
     # Keep only sentences that contain at least one word.
-    return [s for s in sentences if get_words(s)]
+    return [s for s in sentences if extract_words(s)]
+
+def add_records(counter, n):
+    """Top n as a list of {"word", "count"} records. Firestore cannot store
+    a list of lists, and BigQuery loads this shape as a repeated record."""
+    return [{"word": w, "count": c} for w, c in counter.most_common(n)]
 
 
 # Word frequency analysis — Determine the 50 most frequently used words in the text file, excluding common stop words
 
-def top_words(filename, n=50):
-    words = get_words(read_file(filename))
-    counts = Counter(w for w in words if not is_stop_word(w))
-    return counts.most_common(n)
+def most_frequent_words(filename, n=50):
+    words = extract_words(read_text_file(filename))
+    counts = Counter(w for w in words if not check_stop_word(w))
+    return add_records(counts, n)
 
 
 # Sentence start words — Determine the 30 most frequently used words to start a sentence
 
-def top_sentence_starts(filename, n=30):
-    sentences = get_sentences(read_file(filename))
-    first_words = [get_words(s)[0] for s in sentences]
-    return Counter(first_words).most_common(n)
+def most_freq_word_start_sentence(filename, n=30):
+    sentences = get_sentences(read_text_file(filename))
+    first_words = Counter(extract_words(s)[0] for s in sentences)
+    return add_records(first_words, n)
 
 
 # Determine the mean, median and standard deviation of the lengths of the sentences
-def sentence_length_stats(filename):
+def stats_sentence_length(filename):
     """Mean, median and standard deviation of sentence length (in words)."""
-    sentences = get_sentences(read_file(filename))
-    lengths = [len(get_words(s)) for s in sentences]
+    sentences = get_sentences(read_text_file(filename))
+    lengths = [len(extract_words(s)) for s in sentences]
     if not lengths:
         return {"sentences": 0, "mean": 0, "median": 0, "std_dev": 0}
     return {
@@ -103,6 +117,19 @@ def sentence_length_stats(filename):
         "std_dev": round(statistics.pstdev(lengths), 2),
     }
 
-print("Top 50 words:", top_words("AStudyInScarlet.txt"))
-print("\nTop 30 sentence starts:", top_sentence_starts("AStudyInScarlet.txt"))
-print("\nSentence length stats:", sentence_length_stats("AStudyInScarlet.txt"))
+ANALYSES = {
+    "top_words": most_frequent_words,
+    "sentence_starts": most_freq_word_start_sentence,
+    "sentence_lengths": stats_sentence_length,
+}
+
+def analyse_file(filename, analyses=tuple(ANALYSES)):
+    """Run any combination of the three analyses, e.g.
+    analyse_file("book.txt", ["top_words", "sentence_lengths"])."""
+    return {name: ANALYSES[name](filename) for name in analyses}
+
+
+if __name__ == "__main__":
+    import json
+    filename = sys.argv[1] if len(sys.argv) > 1 else "AStudyInScarlet.txt"
+    print(json.dumps(analyse_file(filename), indent=2))
