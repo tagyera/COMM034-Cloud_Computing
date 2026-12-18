@@ -37,7 +37,7 @@ _TRANSLATE = str.maketrans({
 
 # Reads the file as text
 def read_text_file(filename):
-    with open(filename, encoding="utf-8", errors="ignore") as f:
+    with open(filename, encoding="utf-8-sig", errors="ignore") as f:
         return normalise(f.read())
 
 # Unify line endings and typographic quotes/hyphens
@@ -54,9 +54,8 @@ def extract_words(text):
 def check_stop_word(word):
     return word.split("'")[0] in stop_words
 
-
+# Splits the text into sentences
 def get_sentences(text):
-
     text = " ".join(text.split())                 # newlines -> single spaces
     pieces = re.split(r"(?<=[.!?])\s+|(?<=[.!?][\"'])\s+", text)
 
