@@ -1,7 +1,7 @@
 import re
-from collections import Counter
-import sys
 import statistics
+import sys
+from collections import Counter
 
 # Stop words from the Coursework file.
 stop_words = {
