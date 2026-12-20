@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Analyse files{% endblock %}
+{% block content %}
+<h1>Analyse several text files at once</h1>
+<p class="muted">Each file is sent to the Text Analysis API as its own request, and all requests run at the same time.</p>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<form method="post" action="{{ url_for('analyse') }}" enctype="multipart/form-data">
+  <fieldset>
+    <legend>1. Upload files</legend>
+    <input type="file" name="files" accept=".txt" multiple>
+    <p class="muted">Plain .txt files, up to {{ max_files }} per batch. They are saved to Cloud Storage first.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>2. Or choose files already in Cloud Storage</legend>
+    {% if bucket_files %}
+      <div class="filelist">
+      {% for f in bucket_files %}
+        <label><input type="checkbox" name="existing" value="{{ f }}"> {{ f }}</label>
+      {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">No .txt files in gs://{{ bucket_name }} yet.</p>
+    {% endif %}
+  </fieldset>
+
+  <fieldset>
+    <legend>3. Choose the analyses</legend>
+    {% for key, label in analyses.items() %}
+      <label><input type="checkbox" name="analyses" value="{{ key }}" checked> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset>
+    <legend>4. How to run the batch</legend>
+    <label><input type="radio" name="mode" value="parallel" checked> In parallel (one request per file, all at once)</label>
+    <label><input type="radio" name="mode" value="serial"> One after another (for the timing comparison)</label>
+  </fieldset>
+
+  <button type="submit">Analyse</button>
+</form>
+{% endblock %}

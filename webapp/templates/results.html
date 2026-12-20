@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Results{% endblock %}
+{% block content %}
+<h1>Results for {{ results|length }} file{{ 's' if results|length != 1 }}</h1>
+
+<div class="timing">
+  <strong>{{ results|length }} file{{ 's' if results|length != 1 }} analysed {{ 'in parallel' if parallel else 'one after another' }} in {{ wall }} s</strong>
+  {% if parallel and results|length > 1 %}
+    <br>Added together, the single-file times come to {{ total_single }} s, so running the requests side by side was {{ speedup }} times faster ({{ workers }} requests at once).
+  {% endif %}
+  <br><span class="muted">Batch {{ batch_id }}</span>
+</div>
+
+<h2>Comparison</h2>
+<table>
+  <thead>
+    <tr>
+      <th>File</th><th>Time (s)</th>
+      {% if 'sentence_lengths' in analyses %}<th>Sentences</th><th>Mean length</th><th>Median</th><th>Std dev</th>{% endif %}
+      {% if 'top_words' in analyses %}<th>Top 5 words</th>{% endif %}
+      {% if 'sentence_starts' in analyses %}<th>Top 3 sentence starts</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in results %}
+    <tr>
+      <td>{{ r.name }}</td><td>{{ r.seconds }}</td>
+      {% if r.error %}
+        <td colspan="6" class="error">Failed: {{ r.error }}</td>
+      {% else %}
+        {% if 'sentence_lengths' in analyses %}{% set s = r.results.sentence_lengths %}
+          <td>{{ s.sentences }}</td><td>{{ s.mean }}</td><td>{{ s.median }}</td><td>{{ s.std_dev }}</td>
+        {% endif %}
+        {% if 'top_words' in analyses %}
+          <td>{% for w in r.results.top_words[:5] %}{{ w.word }} ({{ w.count }}){{ ', ' if not loop.last }}{% endfor %}</td>
+        {% endif %}
+        {% if 'sentence_starts' in analyses %}
+          <td>{% for w in r.results.sentence_starts[:3] %}{{ w.word }} ({{ w.count }}){{ ', ' if not loop.last }}{% endfor %}</td>
+        {% endif %}
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if shared %}
+<h2>Words in every file's top 50</h2>
+<p>{% for w, c in shared %}{{ w }} ({{ c }}){{ ', ' if not loop.last }}{% endfor %}</p>
+{% endif %}
+
+<h2>Full results per file</h2>
+{% for r in results if not r.error %}
+<details>
+  <summary>{{ r.name }}</summary>
+  <p class="muted">gs://…/{{ r.path }}</p>
+  {% if 'top_words' in analyses %}
+    <h3>{{ labels.top_words }}</h3>
+    <p>{% for w in r.results.top_words %}{{ w.word }} ({{ w.count }}){{ ', ' if not loop.last }}{% endfor %}</p>
+  {% endif %}
+  {% if 'sentence_starts' in analyses %}
+    <h3>{{ labels.sentence_starts }}</h3>
+    <p>{% for w in r.results.sentence_starts %}{{ w.word }} ({{ w.count }}){{ ', ' if not loop.last }}{% endfor %}</p>
+  {% endif %}
+  {% if 'sentence_lengths' in analyses %}{% set s = r.results.sentence_lengths %}
+    <h3>{{ labels.sentence_lengths }}</h3>
+    <p>{{ s.sentences }} sentences, mean {{ s.mean }}, median {{ s.median }}, standard deviation {{ s.std_dev }} words.</p>
+  {% endif %}
+</details>
+{% endfor %}
+
+<p><a href="{{ url_for('index') }}">Analyse another batch</a></p>
+{% endblock %}
