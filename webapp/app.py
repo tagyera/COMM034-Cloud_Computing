@@ -34,7 +34,7 @@ INPUT_BUCKET = os.environ.get("INPUT_BUCKET", "")
 MAX_PARALLEL = int(os.environ.get("MAX_PARALLEL", "10"))
 MAX_FILES = 20
 
-# Name sent to the API -> label shown in the web page.
+# Name sent to the API -> label shown in the web page
 ANALYSES = {
     "top_words": "Top 50 words",
     "sentence_starts": "Top 30 sentence starts",
