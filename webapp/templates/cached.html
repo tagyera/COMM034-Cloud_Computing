@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Cached files{% endblock %}
+{% block content %}
+<h1>Files in the cache</h1>
+<p class="muted">One row per different file content, newest first, read from the Firestore collection "analyses".</p>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% if files %}
+<table>
+  <thead>
+    <tr><th>File</th><th>Also sent as</th><th>Size (KB)</th><th>Analysis (ms)</th><th>Times reused</th><th>First analysed (UTC)</th><th>SHA-256</th></tr>
+  </thead>
+  <tbody>
+  {% for f in files %}
+    <tr>
+      <td>{{ f.original_filename }}</td>
+      <td>{{ f.filenames | reject('equalto', f.original_filename) | join(', ') }}</td>
+      <td>{{ (f.size_bytes / 1024) | round(1) }}</td>
+      <td>{{ f.analysis_ms | round(1) }}</td>
+      <td>{{ f.hit_count }}</td>
+      <td>{{ f.first_analysed_at.strftime('%d %b %Y %H:%M') }}</td>
+      <td title="{{ f.hash }}"><code>{{ f.hash[:12] }}…</code></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif not error %}
+<p>Nothing is cached yet.</p>
+{% endif %}
+{% endblock %}

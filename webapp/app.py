@@ -1,5 +1,5 @@
 """
-COMM034 Coursework - Task A3: a Flask web app that analyses several text
+COMM034 Coursework - Tasks A3 and A4: a Flask web app that analyses several text
 files in parallel by calling the A2 Text Analysis API.
 
 What happens when the user submits a batch:
@@ -9,8 +9,12 @@ What happens when the user submits a batch:
      function, all at the same time, using a ThreadPoolExecutor. The function
      handles one request per instance, so Cloud Run starts one instance per
      file and the files are analysed in parallel.
-  3. The results page shows a comparison table, each file's full results and
-     the timings that show the speed-up.
+  3. The function checks its Firestore cache before it analyses a file (A4)
+     and replies with "hit", "miss" and so on.
+  4. The results page shows a comparison table, each file's full results,
+     whether each one was analysed or came from the cache, and the timings.
+
+/cached lists the files that are in the cache, read straight from Firestore.
 
 Settings come from environment variables:
   ANALYSE_URL   URL of the A2 `analyse` function
@@ -18,6 +22,7 @@ Settings come from environment variables:
   MAX_PARALLEL  most requests in flight at once (default 10)
 """
 
+import hashlib
 import os
 import time
 import uuid
@@ -26,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from flask import Flask, render_template, request
-from google.cloud import storage
+from google.cloud import firestore, storage
 from werkzeug.utils import secure_filename
 
 ANALYSE_URL = os.environ.get("ANALYSE_URL", "")
@@ -41,10 +46,20 @@ ANALYSES = {
     "sentence_lengths": "Sentence length statistics",
 }
 
+# Cache status sent back by the API -> label shown in the web page.
+CACHE_LABELS = {
+    "hit": "From cache",
+    "partial": "Partly cached",
+    "miss": "Analysed",
+    "refresh": "Analysed again",
+    "unavailable": "Analysed (cache unavailable)",
+}
+
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024   # Cloud Run's limit is 32 MB
 
 _storage_client = None
+_db = None
 
 
 # One Cloud Storage client, created on first use and reused afterwards.
@@ -64,9 +79,24 @@ def list_bucket_files():
         return []
 
 
+# The newest files in the cache. select() leaves out the word lists, which
+# this page doesn't show, so much less data is sent.
+def cached_files(limit=50):
+    global _db
+    if _db is None:
+        _db = firestore.Client()
+    query = (_db.collection("analyses")
+             .select(["original_filename", "filenames", "size_bytes",
+                      "analysis_ms", "hit_count", "first_analysed_at",
+                      "updated_at"])
+             .order_by("updated_at", direction=firestore.Query.DESCENDING)
+             .limit(limit))
+    return [{"hash": doc.id, **doc.to_dict()} for doc in query.stream()]
+
+
 # Work for one file: upload it to Cloud Storage if it is new, then ask the
 # A2 API to analyse it. Runs in its own thread, so files run side by side.
-def analyse_one(job, analyses):
+def analyse_one(job, analyses, refresh=False):
     start = time.perf_counter()
     try:
         if job["data"] is not None:
@@ -75,30 +105,45 @@ def analyse_one(job, analyses):
         resp = requests.post(
             ANALYSE_URL,
             json={"bucket": INPUT_BUCKET, "file_name": job["path"],
-                  "analyses": analyses},
+                  "analyses": analyses, "refresh": refresh},
             timeout=300)
         body = resp.json()
         if resp.status_code != 200:
             raise RuntimeError(body.get("error", f"HTTP {resp.status_code}"))
         return {"name": job["name"], "path": job["path"],
                 "results": body["results"], "error": None,
+                "cache": body["cache"], "file_hash": body["file_hash"],
+                "timings": body["timings_ms"],
                 "seconds": round(time.perf_counter() - start, 2)}
     except Exception as e:
         return {"name": job["name"], "path": job["path"], "results": {},
-                "error": str(e), "seconds": round(time.perf_counter() - start, 2)}
+                "cache": None, "error": str(e), "seconds": round(time.perf_counter() - start, 2)}
 
 
-# Runs every job, either all at once (parallel) or one after another (serial,
-# kept only so the two can be timed against each other).
-def run_batch(jobs, analyses, parallel=True):
+# Runs a list of jobs, either all at once (parallel) or one after another
+# (serial, kept only so the two can be timed against each other).
+def run_jobs(jobs, analyses, parallel, refresh):
+    if parallel and jobs:
+        with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, len(jobs))) as pool:
+            return list(pool.map(lambda j: analyse_one(j, analyses, refresh), jobs))
+    return [analyse_one(j, analyses, refresh) for j in jobs]
+
+
+# Runs the batch. If two uploads have the same content, sending both at once
+# would analyse both, because neither is in the cache yet. So the first copy
+# goes in round 1 and its duplicates wait for round 2, where they are hits.
+def run_batch(jobs, analyses, parallel=True, refresh=False):
     start = time.perf_counter()
-    if parallel:
-        workers = min(MAX_PARALLEL, len(jobs))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(lambda j: analyse_one(j, analyses), jobs))
-    else:
-        results = [analyse_one(j, analyses) for j in jobs]
-    return results, round(time.perf_counter() - start, 2)
+    seen, first, duplicates = set(), [], []
+    for job in jobs:
+        key = hashlib.sha256(job["data"]).hexdigest() if job["data"] is not None else job["path"]
+        (duplicates if key in seen else first).append(job)
+        seen.add(key)
+    done = run_jobs(first, analyses, parallel, refresh)
+    done += run_jobs(duplicates, analyses, parallel, refresh=False)
+    order = {id(job): n for n, job in enumerate(jobs)}      # back to form order
+    pairs = sorted(zip(first + duplicates, done), key=lambda p: order[id(p[0])])
+    return [result for _, result in pairs], round(time.perf_counter() - start, 2)
 
 
 # Words that appear in the top-50 list of every file that was analysed.
@@ -127,6 +172,7 @@ def index():
 def analyse():
     analyses = [a for a in request.form.getlist("analyses") if a in ANALYSES]
     parallel = request.form.get("mode", "parallel") == "parallel"
+    refresh = request.form.get("cache", "use") == "refresh"
     batch_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
 
     # New uploads: read the bytes now, upload them inside the worker threads.
@@ -154,16 +200,30 @@ def analyse():
                                bucket_files=list_bucket_files(),
                                bucket_name=INPUT_BUCKET, max_files=MAX_FILES), 400
 
-    results, wall = run_batch(jobs, analyses, parallel)
+    results, wall = run_batch(jobs, analyses, parallel, refresh)
     total_single = round(sum(r["seconds"] for r in results), 2)
-    app.logger.info("batch %s: %d files, %s, %.2f s", batch_id, len(jobs),
-                    "parallel" if parallel else "serial", wall)
+    from_cache = sum(r["cache"] == "hit" for r in results)
+    failed = sum(r["error"] is not None for r in results)
+    app.logger.info("batch %s: %d files, %d from cache, %s, %.2f s", batch_id,
+                    len(jobs), from_cache, "parallel" if parallel else "serial", wall)
     return render_template(
         "results.html", results=results, analyses=analyses, labels=ANALYSES,
+        cache_labels=CACHE_LABELS, from_cache=from_cache,
+        failed=failed,
         parallel=parallel, wall=wall, total_single=total_single,
         speedup=round(total_single / wall, 1) if wall else None,
         shared=shared_top_words(results), batch_id=batch_id,
         workers=min(MAX_PARALLEL, len(jobs)) if parallel else 1)
+
+
+@app.route("/cached")
+def cached():
+    try:
+        return render_template("cached.html", files=cached_files(), error=None)
+    except Exception as e:
+        app.logger.warning("Could not read Firestore: %s", e)
+        return render_template("cached.html", files=[],
+                               error=f"Could not read Firestore: {e}"), 503
 
 
 if __name__ == "__main__":

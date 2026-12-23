@@ -39,6 +39,12 @@
     <label><input type="radio" name="mode" value="serial"> One after another (for the timing comparison)</label>
   </fieldset>
 
+  <fieldset>
+    <legend>5. Cache</legend>
+    <label><input type="radio" name="cache" value="use" checked> Use stored results for files seen before</label>
+    <label><input type="radio" name="cache" value="refresh"> Analyse everything again (for the timing comparison)</label>
+  </fieldset>
+
   <button type="submit">Analyse</button>
 </form>
 {% endblock %}

@@ -4,7 +4,7 @@
 <h1>Results for {{ results|length }} file{{ 's' if results|length != 1 }}</h1>
 
 <div class="timing">
-  <strong>{{ results|length }} file{{ 's' if results|length != 1 }} analysed {{ 'in parallel' if parallel else 'one after another' }} in {{ wall }} s</strong>
+  <strong>{{ results|length }} file{{ 's' if results|length != 1 }} processed {{ 'in parallel' if parallel else 'one after another' }} in {{ wall }} s: {{ from_cache }} from the cache, {{ results|length - from_cache - failed }} analysed{{ ', %d failed' % failed if failed }}</strong>
   {% if parallel and results|length > 1 %}
     <br>Added together, the single-file times come to {{ total_single }} s, so running the requests side by side was {{ speedup }} times faster ({{ workers }} requests at once).
   {% endif %}
@@ -15,7 +15,7 @@
 <table>
   <thead>
     <tr>
-      <th>File</th><th>Time (s)</th>
+      <th>File</th><th>Result</th><th>Time (s)</th>
       {% if 'sentence_lengths' in analyses %}<th>Sentences</th><th>Mean length</th><th>Median</th><th>Std dev</th>{% endif %}
       {% if 'top_words' in analyses %}<th>Top 5 words</th>{% endif %}
       {% if 'sentence_starts' in analyses %}<th>Top 3 sentence starts</th>{% endif %}
@@ -24,7 +24,9 @@
   <tbody>
   {% for r in results %}
     <tr>
-      <td>{{ r.name }}</td><td>{{ r.seconds }}</td>
+      <td>{{ r.name }}</td>
+      <td>{% if r.cache %}<span class="badge {{ r.cache }}">{{ cache_labels[r.cache] }}</span>{% endif %}</td>
+      <td>{{ r.seconds }}</td>
       {% if r.error %}
         <td colspan="6" class="error">Failed: {{ r.error }}</td>
       {% else %}
@@ -52,7 +54,9 @@
 {% for r in results if not r.error %}
 <details>
   <summary>{{ r.name }}</summary>
-  <p class="muted">gs://…/{{ r.path }}</p>
+  <p class="muted">gs://…/{{ r.path }}<br>
+    SHA-256 {{ r.file_hash }}<br>
+    {{ cache_labels[r.cache] }}: cache lookup {{ r.timings.lookup }} ms, analysis {{ r.timings.analysis }} ms, {{ r.timings.total }} ms in total inside the function</p>
   {% if 'top_words' in analyses %}
     <h3>{{ labels.top_words }}</h3>
     <p>{% for w in r.results.top_words %}{{ w.word }} ({{ w.count }}){{ ', ' if not loop.last }}{% endfor %}</p>
