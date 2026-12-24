@@ -1,6 +1,6 @@
 """
-COMM034 Coursework - Tasks A3 and A4: a Flask web app that analyses several text
-files in parallel by calling the A2 Text Analysis API.
+COMM034 Coursework - Tasks A3 to A5: a Flask web app that analyses several
+text files in parallel by calling the A2 Text Analysis API.
 
 What happens when the user submits a batch:
   1. Uploaded files are saved to Cloud Storage under uploads/<batch id>/.
@@ -15,11 +15,14 @@ What happens when the user submits a batch:
      whether each one was analysed or came from the cache, and the timings.
 
 /cached lists the files that are in the cache, read straight from Firestore.
+/report shows statistics about all the files, read from BigQuery (A5). Its
+button starts the pipeline that copies new results there (see reporting.py).
 
 Settings come from environment variables:
   ANALYSE_URL   URL of the A2 `analyse` function
   INPUT_BUCKET  Cloud Storage bucket that holds the text files
   MAX_PARALLEL  most requests in flight at once (default 10)
+  BQ_DATASET, BQ_LOCATION, SCHEDULER_JOB  used by reporting.py
 """
 
 import hashlib
@@ -30,9 +33,11 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
-from flask import Flask, render_template, request
+from flask import Flask, redirect, render_template, request, url_for
 from google.cloud import firestore, storage
 from werkzeug.utils import secure_filename
+
+import reporting
 
 ANALYSE_URL = os.environ.get("ANALYSE_URL", "")
 INPUT_BUCKET = os.environ.get("INPUT_BUCKET", "")
@@ -224,6 +229,30 @@ def cached():
         app.logger.warning("Could not read Firestore: %s", e)
         return render_template("cached.html", files=[],
                                error=f"Could not read Firestore: {e}"), 503
+
+
+# A5: summary statistics, queried from BigQuery each time the page is opened.
+@app.route("/report")
+def report():
+    try:
+        return render_template("report.html", data=reporting.get_report(),
+                               started="started" in request.args, error=None)
+    except Exception as e:
+        app.logger.warning("Could not query BigQuery: %s", e)
+        return render_template("report.html", data=None, started=False,
+                               error=f"Could not query BigQuery: {e}"), 503
+
+
+# A5: the "Run pipeline now" button.
+@app.route("/report/run", methods=["POST"])
+def run_pipeline():
+    try:
+        reporting.start_pipeline()
+    except Exception as e:
+        app.logger.warning("Could not start the pipeline: %s", e)
+        return render_template("report.html", data=None, started=False,
+                               error=f"Could not start the pipeline: {e}"), 503
+    return redirect(url_for("report", started=1))
 
 
 if __name__ == "__main__":
