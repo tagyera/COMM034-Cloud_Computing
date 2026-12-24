@@ -65,6 +65,13 @@ gcloud projects add-iam-policy-binding $PROJECT_ID \
   --member=serviceAccount:$SA --role=roles/datastore.user --condition=None
 ```
 
+Average of three warm runs, with the files read from the bucket:
+
+| Files | Analysed | From the cache | Speed-up |
+| --- | --- | --- | --- |
+| Five books in parallel | 5.97 s | 0.66 s | 9.0 times |
+| Bleak House alone | 5.60 s | 0.28 s | 19.8 times |
+
 Send `refresh=true` to analyse a file again. Increase `ANALYSIS_VERSION` in `cache.py` when `text_analysis.py` changes.
 
 ## Tests
