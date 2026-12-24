@@ -1,0 +1,24 @@
+[
+  {"name": "file_hash", "type": "STRING", "mode": "REQUIRED", "description": "SHA-256 of the file, the Firestore document ID"},
+  {"name": "original_filename", "type": "STRING", "mode": "NULLABLE"},
+  {"name": "filenames", "type": "STRING", "mode": "REPEATED", "description": "Every name this content was sent under"},
+  {"name": "size_bytes", "type": "INTEGER", "mode": "NULLABLE"},
+  {"name": "analysis_version", "type": "INTEGER", "mode": "NULLABLE"},
+  {"name": "analysis_ms", "type": "FLOAT", "mode": "NULLABLE"},
+  {"name": "hit_count", "type": "INTEGER", "mode": "NULLABLE", "description": "Times the cache was used for this file"},
+  {"name": "sentences", "type": "INTEGER", "mode": "NULLABLE"},
+  {"name": "mean_sentence_length", "type": "FLOAT", "mode": "NULLABLE"},
+  {"name": "median_sentence_length", "type": "FLOAT", "mode": "NULLABLE"},
+  {"name": "std_dev_sentence_length", "type": "FLOAT", "mode": "NULLABLE"},
+  {"name": "top_words", "type": "RECORD", "mode": "REPEATED", "fields": [
+    {"name": "word", "type": "STRING", "mode": "NULLABLE"},
+    {"name": "count", "type": "INTEGER", "mode": "NULLABLE"}
+  ]},
+  {"name": "sentence_starts", "type": "RECORD", "mode": "REPEATED", "fields": [
+    {"name": "word", "type": "STRING", "mode": "NULLABLE"},
+    {"name": "count", "type": "INTEGER", "mode": "NULLABLE"}
+  ]},
+  {"name": "first_analysed_at", "type": "TIMESTAMP", "mode": "NULLABLE"},
+  {"name": "updated_at", "type": "TIMESTAMP", "mode": "REQUIRED", "description": "Last change in Firestore, used to find new changes"},
+  {"name": "loaded_at", "type": "TIMESTAMP", "mode": "REQUIRED", "description": "When the pipeline copied this version"}
+]
