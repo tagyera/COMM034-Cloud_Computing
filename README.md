@@ -5,8 +5,9 @@ COMM034 Cloud Computing Coursework – Event-driven text analysis service
 | --- | --- | --- |
 | `A1_analysis/` | A1 | The three text analysis functions |
 | `A2_api/` | A2, A4 | Text Analysis API: a Cloud Run function with a Firestore cache |
-| `webapp/` | A3, A4 | Flask web app on Cloud Run that analyses several files in parallel |
-| `tests/` | A4 | Tests for the cache logic |
+| `webapp/` | A3, A4, A5 | Flask web app on Cloud Run: analyses several files in parallel, and shows the BigQuery report |
+| `A5_pipeline/` | A5 | ETL pipeline: a private Cloud Run function that copies Firestore to BigQuery, and the table schemas |
+| `tests/` | A4, A5 | Tests for the cache and the pipeline |
 
 ## Settings used by the commands below
 
@@ -47,7 +48,7 @@ Deploy from `webapp/`:
 ```bash
 gcloud run deploy webapp --source . --region=$REGION --allow-unauthenticated \
   --service-account=$SA \
-  --set-env-vars=ANALYSE_URL=$ANALYSE_URL,INPUT_BUCKET=$IN_BUCKET,MAX_PARALLEL=10 \
+  --set-env-vars=ANALYSE_URL=$ANALYSE_URL,INPUT_BUCKET=$IN_BUCKET,MAX_PARALLEL=10,BQ_DATASET=text_analytics,BQ_LOCATION=$REGION,SCHEDULER_JOB=etl-hourly \
   --memory=512Mi --timeout=300
 ```
 
@@ -74,9 +75,49 @@ Average of three warm runs, with the files read from the bucket:
 
 Send `refresh=true` to analyse a file again. Increase `ANALYSIS_VERSION` in `cache.py` when `text_analysis.py` changes.
 
+## A5: Scheduled pipeline and report
+
+Cloud Scheduler calls the private `etl` function every hour. Each run reads the Firestore documents whose `updated_at` is newer than the newest one in BigQuery, loads them into a staging table and merges them into `files` by hash. Every run is recorded in `pipeline_runs`.
+
+```bash
+gcloud services enable bigquery.googleapis.com cloudscheduler.googleapis.com
+bq --location=$REGION mk --dataset $PROJECT_ID:text_analytics
+bq mk --table text_analytics.files A5_pipeline/schema/files.json
+bq mk --table text_analytics.pipeline_runs A5_pipeline/schema/pipeline_runs.json
+bq query --location=$REGION --use_legacy_sql=false \
+  "GRANT \`roles/bigquery.dataEditor\` ON SCHEMA text_analytics TO 'serviceAccount:$SA'"
+for ROLE in roles/bigquery.jobUser roles/cloudscheduler.jobRunner; do
+  gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member=serviceAccount:$SA --role=$ROLE --condition=None
+done
+```
+
+Deploy from `A5_pipeline/`, then create the schedule:
+
+```bash
+gcloud functions deploy etl --gen2 --runtime=python313 --region=$REGION \
+  --source=. --entry-point=etl --trigger-http --no-allow-unauthenticated \
+  --service-account=$SA --memory=512Mi --timeout=120s --max-instances=1 \
+  --set-env-vars=BQ_DATASET=text_analytics,BQ_LOCATION=$REGION
+export ETL_URL=$(gcloud functions describe etl --gen2 --region=$REGION --format='value(serviceConfig.uri)')
+gcloud run services add-iam-policy-binding etl --region=$REGION \
+  --member=serviceAccount:$SA --role=roles/run.invoker
+gcloud scheduler jobs create http etl-hourly --location=$REGION \
+  --schedule="0 * * * *" --time-zone="Europe/London" --uri=$ETL_URL --http-method=POST \
+  --oidc-service-account-email=$SA --oidc-token-audience=$ETL_URL \
+  --attempt-deadline=180s --max-retry-attempts=3
+```
+
+Run it by hand with the **Run pipeline now** button on the web app's Report page, or:
+
+```bash
+gcloud scheduler jobs run etl-hourly --location=$REGION
+curl -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$ETL_URL?full=true"   # full reload
+```
+
 ## Tests
 
 ```bash
-pip install pytest -r A2_api/requirements.txt
+pip install pytest -r A2_api/requirements.txt -r A5_pipeline/requirements.txt
 pytest tests
 ```
