@@ -7,6 +7,7 @@ COMM034 Cloud Computing Coursework – Event-driven text analysis service
 | `A2_api/` | A2, A4 | Text Analysis API: a Cloud Run function with a Firestore cache |
 | `webapp/` | A3, A4, A5 | Flask web app on Cloud Run: analyses several files in parallel, and shows the BigQuery report |
 | `A5_pipeline/` | A5 | ETL pipeline: a private Cloud Run function that copies Firestore to BigQuery, and the table schemas |
+| `terraform/` | A6 | Terraform configuration that deploys everything above |
 | `tests/` | A4, A5 | Tests for the cache and the pipeline |
 
 ## Settings used by the commands below
@@ -114,6 +115,34 @@ Run it by hand with the **Run pipeline now** button on the web app's Report page
 gcloud scheduler jobs run etl-hourly --location=$REGION
 curl -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$ETL_URL?full=true"   # full reload
 ```
+
+## A6: Terraform
+
+`terraform/` deploys the whole system: both functions, the web app, the input bucket, Firestore, BigQuery, Cloud Scheduler and the IAM roles. It makes a separate copy whose names start with `tf-`, so it can run beside the one deployed with the commands above. The functions and the web app read the database name from `FIRESTORE_DATABASE`, which is `(default)` when it is not set.
+
+It needs Terraform 1.5 or newer and a signed-in `gcloud`, which builds the web app's image.
+
+```bash
+cd terraform
+cp terraform.tfvars.example terraform.tfvars   # then set project_id
+terraform init
+terraform plan
+terraform apply
+terraform output webapp_url
+terraform destroy
+```
+
+| Module | Creates |
+| --- | --- |
+| `apis` | Turns on the Google Cloud APIs, and leaves them on after `destroy` |
+| `build` | Source bucket, image repository and the account that runs Cloud Build |
+| `database` | Firestore database, with indexing off for `results` |
+| `warehouse` | BigQuery dataset, with one table per file in `A5_pipeline/schema/` |
+| `function` | A Cloud Run function from a folder of code. Used for `analyse` and `etl` |
+| `scheduler` | The hourly job that calls `etl` |
+| `webapp` | Builds the Flask image and runs it on Cloud Run |
+
+The input bucket is in `main.tf`, and the service accounts and their roles are in `iam.tf`. The state file is local and is not committed.
 
 ## Tests
 

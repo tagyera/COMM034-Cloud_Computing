@@ -1,0 +1,3 @@
+# Zips that Terraform makes from A2_api/ and A5_pipeline/. The state, .terraform/
+# and *.tfvars are already ignored by the .gitignore in the repo root.
+.build/

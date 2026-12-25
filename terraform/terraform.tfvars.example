@@ -1,0 +1,9 @@
+# Copy this file to terraform.tfvars and put your own project ID in it.
+# terraform.tfvars is in .gitignore, so your copy stays out of GitHub.
+project_id = "your-project-id"
+
+# Everything below has a default in variables.tf. Remove the # to change it.
+# region       = "europe-west2"
+# name_prefix  = "tf"
+# schedule     = "0 * * * *"
+# max_parallel = 10
