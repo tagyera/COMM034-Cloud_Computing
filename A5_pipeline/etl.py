@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from google.cloud import bigquery, firestore
 
 COLLECTION = "analyses"
+DATABASE = os.environ.get("FIRESTORE_DATABASE", "(default)")
 DATASET = os.environ.get("BQ_DATASET", "text_analytics")
 LOCATION = os.environ.get("BQ_LOCATION", "europe-west2")
 
@@ -35,7 +36,7 @@ _bq = None
 def firestore_client():
     global _db
     if _db is None:
-        _db = firestore.Client()
+        _db = firestore.Client(database=DATABASE)
     return _db
 
 

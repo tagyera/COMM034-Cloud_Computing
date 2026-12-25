@@ -18,10 +18,15 @@ key and needs no query or index.
 """
 
 import hashlib
+import os
 
 from google.cloud import firestore
 
 COLLECTION = "analyses"
+
+# The database that `gcloud` made is "(default)". Terraform (A6) makes its own and
+# passes the name in here.
+DATABASE = os.environ.get("FIRESTORE_DATABASE", "(default)")
 
 # Increase this when text_analysis.py changes. Results stored by an older
 # version are then ignored and worked out again.
@@ -34,7 +39,7 @@ _db = None
 def document(file_hash):
     global _db
     if _db is None:
-        _db = firestore.Client()
+        _db = firestore.Client(database=DATABASE)
     return _db.collection(COLLECTION).document(file_hash)
 
 

@@ -22,6 +22,7 @@ Settings come from environment variables:
   ANALYSE_URL   URL of the A2 `analyse` function
   INPUT_BUCKET  Cloud Storage bucket that holds the text files
   MAX_PARALLEL  most requests in flight at once (default 10)
+  FIRESTORE_DATABASE  Firestore database that holds the cache (default "(default)")
   BQ_DATASET, BQ_LOCATION, SCHEDULER_JOB  used by reporting.py
 """
 
@@ -43,6 +44,7 @@ ANALYSE_URL = os.environ.get("ANALYSE_URL", "")
 INPUT_BUCKET = os.environ.get("INPUT_BUCKET", "")
 MAX_PARALLEL = int(os.environ.get("MAX_PARALLEL", "10"))
 MAX_FILES = 20
+FIRESTORE_DATABASE = os.environ.get("FIRESTORE_DATABASE", "(default)")
 
 # Name sent to the API -> label shown in the web page
 ANALYSES = {
@@ -89,7 +91,7 @@ def list_bucket_files():
 def cached_files(limit=50):
     global _db
     if _db is None:
-        _db = firestore.Client()
+        _db = firestore.Client(database=FIRESTORE_DATABASE)
     query = (_db.collection("analyses")
              .select(["original_filename", "filenames", "size_bytes",
                       "analysis_ms", "hit_count", "first_analysed_at",
